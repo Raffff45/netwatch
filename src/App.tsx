@@ -1,160 +1,51 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import { useMonitor } from './useMonitor';
-import type { Kind, Probe, Target } from './types';
-
-const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Число, которое плавно «доезжает» до нового значения. */
-function Num({ value }: { value: number | null }) {
-  const el = useRef<HTMLSpanElement>(null);
-  const cur = useRef({ v: 0 });
-  useLayoutEffect(() => {
-    if (value === null || !el.current) return;
-    const node = el.current;
-    if (reduce()) { node.textContent = String(value); return; }
-    const tween = gsap.to(cur.current, {
-      v: value, duration: 0.8, ease: 'power3.out',
-      onUpdate: () => { node.textContent = String(Math.round(cur.current.v)); },
-    });
-    return () => { tween.kill(); };
-  }, [value]);
-  return value === null ? <span>—</span> : <span ref={el}>{value}</span>;
+import {useEffect,useMemo,useState} from 'react';
+import {useMonitor} from './useMonitor';
+import {privateIP,type Kind,type Probe,type Target} from './types';
+const pages=[['overview','◈','Обзор'],['devices','▣','Устройства'],['map','⌘','Карта сети'],['events','◉','События'],['reports','▤','Отчёты'],['settings','⚙','Настройки']] as const;
+type Page=typeof pages[number][0];
+const colors=['#37d9ed','#a78bfa','#60a5fa','#fbbf24','#f472b6','#34d399'];
+const fmt=(v:number|null|undefined)=>v==null?'—':v.toLocaleString('ru-RU',{maximumFractionDigits:1});
+const clock=(at:number)=>new Date(at).toLocaleTimeString('ru-RU');
+const date=(at:number)=>new Date(at).toLocaleString('ru-RU');
+const latest=(h:Probe[])=>h.at(-1);
+const status=(p:Probe|undefined)=>!p||p.up===null?'unknown':p.up?'online':'offline';
+const labels={online:'В сети',offline:'Нет ответа',unknown:'Нет данных'};
+function Icon({name}:{name:string}){const d:Record<string,string>={monitor:'M3 4h18v13H3z M8 21h8 M12 17v4',check:'M5 12l4 4L19 6',alert:'M12 3l10 18H2z M12 9v5 M12 17v1',pulse:'M2 12h5l3-7 4 14 3-7h5',refresh:'M20 11a8 8 0 1 0-2 6 M20 4v7h-7',search:'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12 M15 15l5 5',sun:'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10',network:'M12 3v6 M4 15v-3h16v3 M12 9v3 M2 15h4v5H2z M10 15h4v5h-4z M18 15h4v5h-4z'};return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d[name]||d.monitor}/></svg>}
+function Pill({p}:{p?:Probe}){const s=status(p);return <span className={'pill '+s}><i/>{labels[s]}</span>}
+function Chart({targets,history}:{targets:Target[];history:Record<string,Probe[]>}){
+ const shown=targets.slice(0,6);const all=shown.flatMap(t=>history[t.id]||[]);const max=Math.max(10,...all.map(p=>p.ms||0));const hi=Math.ceil(max/10)*10;
+ const end=Math.max(0,...all.map(p=>p.at));const start=Math.min(end,...all.map(p=>p.at));const span=Math.max(end-start,1000);
+ const xy=(p:Probe)=>[48+(p.at-start)/span*580,174-(p.ms||0)/hi*145];
+ return <><div className="chart"><svg viewBox="0 0 650 204" role="img" aria-label="График фактического времени отклика">{[0,1,2,3,4].map(i=><g key={i}><line x1="48" y1={174-i*36.25} x2="630" y2={174-i*36.25} stroke="var(--line)"/><text x="39" y={178-i*36.25} textAnchor="end">{fmt(hi*i/4)}</text></g>)}{shown.map((t,i)=>{const h=history[t.id]||[];let d='',prev=false;for(const p of h){if(p.up!==true||p.ms===null){prev=false;continue;}const [x,y]=xy(p);d+=(prev?'L':'M')+x+' '+y+' ';prev=true;}return <g key={t.id}><path d={d} stroke={colors[i]} strokeWidth="2.5" fill="none" strokeLinejoin="round"/>{h.filter(p=>p.up===true&&p.ms!==null).slice(-1).map(p=><circle key={p.at} cx={xy(p)[0]} cy={xy(p)[1]} r="4" fill={colors[i]}/>)}</g>})}{end>0&&<><text x="48" y="195">{clock(start)}</text><text x="630" y="195" textAnchor="end">{clock(end)}</text></>}</svg>{!all.some(p=>p.up===true&&p.ms!==null)&&<div className="chart-empty">Ожидаем измерения</div>}</div><div className="legend">{shown.map((t,i)=><span key={t.id}><i style={{background:colors[i]}}/>{t.name}</span>)}</div></>
 }
-
-function Spark({ data }: { data: Probe[] }) {
-  const max = Math.max(50, ...data.map((d) => d.ms ?? 0));
-  const w = 160, h = 36, step = w / 29;
-  const pts = data.map((d, i) => `${i * step},${d.ms === null ? h : h - 3 - (d.ms / max) * (h - 8)}`).join(' ');
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="spark" preserveAspectRatio="none" aria-hidden>
-      {data.map((d, i) => !d.up && <rect key={i} x={i * step - 2} y={0} width={4} height={h} className="gap" />)}
-      <polyline points={pts} fill="none" />
-    </svg>
-  );
+function Topology({targets,history,mode,onSelect}:{targets:Target[];history:Record<string,Probe[]>;mode:string;onSelect:(id:string)=>void}){
+ return <div className="topology"><div className="map-grid"/><div className="map-center"><Icon name="network"/><strong>{mode==='local'?'Локальный монитор':'Vercel'}</strong><small>Источник проверок</small></div><div className="map-branches">{targets.map(t=><div className="branch" key={t.id}><div className={'wire '+status(latest(history[t.id]||[]))}/><button className={'node '+status(latest(history[t.id]||[]))} onClick={()=>onSelect(t.id)}><Icon name="monitor"/><strong>{t.name}</strong><small>{t.host}</small><Pill p={latest(history[t.id]||[])}/></button></div>)}</div>{!targets.length&&<p className="muted">Добавьте устройства для отображения.</p>}<p className="map-note">Логическая карта проверок, не физическая топология сети.</p></div>
 }
-
-function Card({ t, h, onRemove }: { t: Target; h: Probe[]; onRemove: () => void }) {
-  const ref = useRef<HTMLElement>(null);
-  const last = h[h.length - 1];
-  const ok = h.filter((p) => p.up);
-  const avg = ok.length ? Math.round(ok.reduce((s, p) => s + (p.ms ?? 0), 0) / ok.length) : null;
-  const loss = h.length ? Math.round((1 - ok.length / h.length) * 100) : 0;
-  const state = !last ? 'wait' : last.up ? 'up' : 'down';
-
-  useLayoutEffect(() => {
-    if (reduce()) return;
-    const tween = gsap.from(ref.current, { y: 24, opacity: 0, duration: 0.6, ease: 'power3.out' });
-    return () => { tween.kill(); };
-  }, []);
-
-  // при падении узла карточка коротко «вздрагивает»
-  useLayoutEffect(() => {
-    if (state === 'down' && !reduce()) gsap.fromTo(ref.current, { x: -6 }, { x: 0, duration: 0.6, ease: 'elastic.out(1.2, 0.3)' });
-  }, [state]);
-
-  return (
-    <article ref={ref} className={`card ${state}`}>
-      <header>
-        <span className="dot" />
-        <div>
-          <h3>{t.name}</h3>
-          <p className="mono">{t.kind}://{t.host}:{t.port}</p>
-        </div>
-        <button className="x" onClick={onRemove} aria-label={`Удалить ${t.name}`}>×</button>
-      </header>
-      <div className="big mono">
-        {state === 'down' ? 'нет ответа' : <><Num value={last?.ms ?? null} /><small> мс</small></>}
-      </div>
-      <Spark data={h} />
-      <footer className="mono">
-        <span>среднее <b><Num value={avg} /></b> мс</span>
-        <span>потери <b>{loss}%</b></span>
-      </footer>
-    </article>
-  );
+function downloadCSV(targets:Target[],history:Record<string,Probe[]>){
+ const cell=(s:unknown)=>{let v=String(s??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"';};
+ const lines=[['Устройство','Адрес','Метод','Время','Статус','Задержка мс'],...targets.flatMap(t=>(history[t.id]||[]).map(p=>[t.name,t.host,t.kind,date(p.at),labels[status(p)],p.ms??'']))];
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(l=>l.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='netwatch-report.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-
-export default function App() {
-  const m = useMonitor();
-  const root = useRef<HTMLDivElement>(null);
-  const [form, setForm] = useState({ name: '', host: '', port: '443', kind: 'https' as Kind });
-
-  const lasts = m.targets.map((t) => m.history[t.id]?.at(-1));
-  const known = lasts.filter(Boolean).length;
-  const up = lasts.filter((p) => p?.up).length;
-  const lat = lasts.filter((p) => p?.up && p.ms !== null).map((p) => p!.ms as number);
-  const avg = lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : null;
-  const allUp = known > 0 && up === m.targets.length;
-
-  // единственный «большой» момент: линия пульса прорисовывается при загрузке и бежит по кругу
-  useLayoutEffect(() => {
-    if (reduce()) return;
-    const ctx = gsap.context(() => {
-      const line = document.querySelector<SVGPathElement>('.pulse path');
-      if (line) {
-        const len = line.getTotalLength();
-        gsap.set(line, { strokeDasharray: len, strokeDashoffset: len });
-        gsap.timeline()
-          .to(line, { strokeDashoffset: 0, duration: 1.8, ease: 'power2.inOut' })
-          .to(line, { strokeDashoffset: -len, duration: 3.2, ease: 'none', repeat: -1, repeatDelay: 0.4 });
-      }
-      gsap.from('.hero h1 span', { yPercent: 110, duration: 0.9, stagger: 0.08, ease: 'expo.out' });
-      gsap.from('.stats > *, .add', { opacity: 0, y: 12, duration: 0.5, stagger: 0.06, delay: 0.5 });
-    }, root);
-    return () => ctx.revert();
-  }, []);
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const port = Number(form.port);
-    if (!form.host.trim() || !port) return;
-    m.add({ name: form.name.trim() || form.host.trim(), host: form.host.trim(), port, kind: form.kind });
-    setForm({ ...form, name: '', host: '' });
-  };
-
-  return (
-    <div className="page" ref={root}>
-      <section className="hero">
-        <h1>
-          <span>{known === 0 ? 'Проверяем' : allUp ? 'Всё работает.' : `${m.targets.length - up} из ${m.targets.length}`}</span>{' '}
-          <span>{known === 0 ? 'узлы…' : allUp ? `${up} из ${m.targets.length} узлов отвечают` : 'узлов не отвечают'}</span>
-        </h1>
-        <svg className="pulse" viewBox="0 0 1200 80" preserveAspectRatio="none" aria-hidden>
-          <path d="M0 40 H300 l20-8 20 8 H430 l15-36 25 72 20-36 H700 l20-8 20 8 H860 l15-36 25 72 20-36 H1200" fill="none" />
-        </svg>
-        <div className="stats">
-          <div><b className="mono"><Num value={avg} /></b><span>средний отклик, мс</span></div>
-          <div><b className="mono">{m.targets.length}</b><span>узлов под наблюдением</span></div>
-          <div className="ctl">
-            <label>Опрос каждые{' '}
-              <select value={m.every} onChange={(e) => m.setEvery(Number(e.target.value))}>
-                {[5, 15, 30, 60].map((s) => <option key={s} value={s}>{s} с</option>)}
-              </select>
-            </label>
-            <button onClick={m.run} disabled={m.busy}>{m.busy ? 'Проверяем…' : 'Проверить сейчас'}</button>
-          </div>
-        </div>
-      </section>
-
-      <form className="add" onSubmit={submit}>
-        <input placeholder="Название (ПК бухгалтерии)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input placeholder="Адрес: 8.8.8.8 или site.ru" required value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} />
-        <input className="port" type="number" min={1} max={65535} value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} aria-label="Порт" />
-        <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as Kind })} aria-label="Тип проверки">
-          <option value="https">HTTPS</option><option value="http">HTTP</option><option value="tcp">TCP-порт</option>
-        </select>
-        <button type="submit">Добавить узел</button>
-      </form>
-
-      {m.targets.length === 0 && <p className="empty">Список пуст. Добавьте адрес выше — проверка начнётся сразу.</p>}
-      <main className="grid">
-        {m.targets.map((t) => <Card key={t.id} t={t} h={m.history[t.id] ?? []} onRemove={() => m.remove(t.id)} />)}
-      </main>
-
-      <p className="note">
-        Проверки идут с серверов Vercel, поэтому видны только узлы, доступные из интернета. ICMP-ping в serverless недоступен — используется TCP-соединение или HTTP-запрос.
-      </p>
-    </div>
-  );
+export default function App(){
+ const m=useMonitor();const [page,setPage]=useState<Page>('overview');const [search,setSearch]=useState('');const [filter,setFilter]=useState('all');const [selected,setSelected]=useState<string|null>(null);const [theme,setTheme]=useState(()=>{try{return localStorage.getItem('nw.theme')==='light'?'light':'dark';}catch{return 'dark';}});const [form,setForm]=useState({name:'',host:'',kind:'icmp' as Kind,port:'443'});const [error,setError]=useState('');
+ useEffect(()=>{document.documentElement.dataset.theme=theme;try{localStorage.setItem('nw.theme',theme);}catch{}},[theme]);
+ const rows=m.targets.map(t=>({t,h:m.history[t.id]||[],p:latest(m.history[t.id]||[])}));
+ const online=rows.filter(r=>r.p?.up===true).length,offline=rows.filter(r=>r.p?.up===false).length,unknown=rows.length-online-offline;
+ const lat=rows.flatMap(r=>r.p?.up===true&&r.p.ms!==null?[r.p.ms]:[]);const avg=lat.length?lat.reduce((a,b)=>a+b,0)/lat.length:null;
+ const events=useMemo(()=>m.targets.flatMap(t=>{const h=m.history[t.id]||[];return h.flatMap((p,i)=>i>0&&h[i-1].up!==p.up?[{t,p}]:[]);}).sort((a,b)=>b.p.at-a.p.at),[m.targets,m.history]);
+ const count=Object.values(m.history).reduce((n,h)=>n+h.length,0);
+ const shown=rows.filter(r=>(filter==='all'||status(r.p)===filter)&&(r.t.name+' '+r.t.host).toLowerCase().includes(search.toLowerCase()));
+ const active=rows.find(r=>r.t.id===selected);
+ const select=(id:string)=>{setSelected(id);setPage('devices');setSearch('');setFilter('all');};
+ const submit=(e:React.FormEvent)=>{e.preventDefault();const host=form.host.trim();if(!privateIP(host)){setError('Введите частный IPv4-адрес, например 192.168.1.10.');return;}if(m.targets.length>=20){setError('Лимит: 20 устройств.');return;}const port=form.kind==='icmp'?0:Number(form.port);if(form.kind!=='icmp'&&(!Number.isInteger(port)||port<1||port>65535)){setError('Укажите корректный порт.');return;}if(m.targets.some(t=>t.host===host&&t.kind===form.kind&&t.port===port)){setError('Такое устройство уже добавлено.');return;}m.add({name:form.name.trim()||host,host,kind:form.kind,port});setForm({...form,name:'',host:''});setError('');};
+ function table(){return <div className="panel"><div className="panel-head"><div><h2>Устройства</h2><p>Актуальные результаты проверок</p></div><select aria-label="Фильтр статуса" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Все статусы</option><option value="online">В сети</option><option value="offline">Нет ответа</option><option value="unknown">Нет данных</option></select></div><div className="table-scroll"><table><thead><tr><th>Устройство</th><th>Адрес / метод</th><th>Статус</th><th>Отклик</th><th>Неудачные проверки</th><th>Последняя проверка</th><th/></tr></thead><tbody>{shown.map(({t,h,p})=>{const valid=h.filter(x=>x.up!==null);const loss=valid.length?100*valid.filter(x=>!x.up).length/valid.length:null;return <tr key={t.id}><td><button className="device-name" onClick={()=>select(t.id)}><span className="device-icon"><Icon name="monitor"/></span>{t.name}</button></td><td><span className="mono">{t.host}</span><small>{t.kind.toUpperCase()}{t.port?':'+t.port:''}</small></td><td><Pill p={p}/></td><td className="mono">{fmt(p?.ms)}{p?.ms!=null?' мс':''}</td><td>{fmt(loss)}{loss!==null?'%':''}</td><td>{p?clock(p.at):'—'}</td><td><button className="subtle" title="Удалить" aria-label={'Удалить '+t.name} onClick={()=>{m.remove(t.id);if(selected===t.id)setSelected(null);}}>×</button></td></tr>})}{!shown.length&&<tr><td colSpan={7} className="empty">Устройства не найдены</td></tr>}</tbody></table></div></div>}
+ function eventList(limit:number){return <div className="events">{events.slice(0,limit).map(({t,p})=><div className="event" key={t.id+p.at}><span className={'event-icon '+status(p)}><Icon name={p.up?'check':'alert'}/></span><div><strong>{t.name}</strong><p>{p.up===true?'Связь восстановлена':p.up===false?'Нет ответа':'Ошибка получения данных'}</p></div><time>{clock(p.at)}</time></div>)}{!events.length&&<p className="empty">Изменений статуса пока нет.</p>}</div>}
+ return <div className="shell"><aside><div className="brand"><span className="brandmark"><Icon name="network"/></span><div>Net<span>Watch</span><small>NETWORK INTELLIGENCE</small></div></div><div className="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div><nav>{pages.map(([key,icon,label])=><button key={key} className={page===key?'active':''} onClick={()=>{setPage(key);setSearch('');setFilter('all');}}><span>{icon}</span>{label}{key==='events'&&offline>0&&<b>{offline}</b>}</button>)}</nav><div className="side-bottom"><div className="orb"/><div className="mode-card"><span className="eyebrow">ИСТОЧНИК ДАННЫХ</span><strong><i className="live-dot"/>{m.mode==='local'?'Локальная сеть':m.mode==='cloud'?'Облачный монитор':'Подключение…'}</strong><small>{m.mode==='local'?'ICMP / TCP':'TCP / HTTPS · Vercel'}</small></div><button className="theme-btn" onClick={()=>setTheme(theme==='dark'?'light':'dark')}><Icon name="sun"/>{theme==='dark'?'Светлая тема':'Тёмная тема'}</button><small className="version">NETWATCH / v2.0</small></div></aside><main><header className="topbar"><div className="crumb">NetWatch <span>/</span> {pages.find(p=>p[0]===page)?.[2]}</div><div className="top-actions"><label className="search"><Icon name="search"/><input aria-label="Поиск устройства" placeholder="Найти устройство..." value={search} onChange={e=>{setSearch(e.target.value);setPage('devices');}}/></label><button className="avatar" aria-label="Настройки" onClick={()=>setPage('settings')}>NW</button></div></header><div className="content"><div className="page-head"><div><span className="eyebrow">NETWORK OPERATIONS CENTER</span><h1>{page==='overview'?'Состояние сети':pages.find(p=>p[0]===page)?.[2]}</h1><p>{m.mode==='local'?'Мониторинг разрешённых устройств локальной сети':'Проверка публичных сервисов из облака'}</p></div><div className="actions"><span className="live-label"><i className="live-dot"/>{m.auto?'Автоопрос · '+m.every+' с':'Опрос выключен'}</span><button className="primary" disabled={m.busy||!m.mode} onClick={()=>void m.run()}><Icon name="refresh"/>{m.busy?'Проверяем…':'Проверить сейчас'}</button></div></div>
+ {page==='overview'&&<><div className="metrics">{[{label:'Всего устройств',v:rows.length,icon:'monitor',c:'blue',sub:'Под наблюдением'},{label:'В сети',v:online,icon:'check',c:'green',sub:rows.length?fmt(online/rows.length*100)+'% устройств':'Нет устройств'},{label:'Нет ответа',v:offline,icon:'alert',c:'red',sub:'Последняя проверка'},{label:'Средний отклик',v:fmt(avg),icon:'pulse',c:'cyan',sub:'Миллисекунды · доступные'},{label:'Нет данных',v:unknown,icon:'network',c:'purple',sub:'Ожидание / ошибка API'}].map(s=><article className={'metric '+s.c} key={s.label}><div className="metric-top"><span>{s.label}</span><span className="metric-icon"><Icon name={s.icon}/></span></div><strong>{s.v}</strong><small>{s.sub}</small></article>)}</div><div className="split"><section className="panel"><div className="panel-head"><div><h2><Icon name="pulse"/> Время отклика</h2><p>Последние 120 проверок на устройство</p></div><span className="tag">мс</span></div><Chart targets={m.targets} history={m.history}/></section><section className="panel"><div className="panel-head"><div><h2><Icon name="network"/> Карта сети</h2><p>Источник и наблюдаемые узлы</p></div><button className="subtle" onClick={()=>setPage('map')}>Развернуть ↗</button></div><Topology targets={m.targets} history={m.history} mode={m.mode||'cloud'} onSelect={select}/></section></div><div className="lower">{table()}<section className="panel"><div className="panel-head"><div><h2>Последние события</h2><p>Изменения доступности</p></div><button className="subtle" onClick={()=>setPage('events')}>Все →</button></div>{eventList(5)}</section></div></>}
+ {page==='devices'&&<>{m.mode==='local'?<form className="panel add-form" onSubmit={submit}><h2>Добавить устройство</h2><div className="form-grid"><label>Название<input value={form.name} maxLength={60} placeholder="ПК отдела" onChange={e=>setForm({...form,name:e.target.value})}/></label><label>IPv4-адрес<input required value={form.host} placeholder="192.168.1.10" onChange={e=>setForm({...form,host:e.target.value})}/></label><label>Метод<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value as Kind})}><option value="icmp">ICMP Ping</option><option value="tcp">TCP порт</option></select></label>{form.kind!=='icmp'&&<label>Порт<input type="number" min="1" max="65535" value={form.port} onChange={e=>setForm({...form,port:e.target.value})}/></label>}<button className="primary">+ Добавить</button></div>{error&&<p className="error">{error}</p>}</form>:<div className="notice">Облачный режим: доступны только заранее разрешённые публичные узлы. Для добавления рабочих ПК запустите локальный сервер. <button className="subtle" onClick={m.restore}>Восстановить список</button></div>}{table()}{active&&<section className="panel"><div className="panel-head"><div><h2>{active.t.name}</h2><p>{active.t.host} · {active.t.kind.toUpperCase()} · {active.p?.error||'История измерений'}</p></div><Pill p={active.p}/><button className="subtle" onClick={()=>setSelected(null)}>Закрыть</button></div><Chart targets={[active.t]} history={m.history}/></section>}</>}
+ {page==='map'&&<section className="panel"><div className="panel-head"><div><h2>Логическая топология</h2><p>Выберите узел, чтобы открыть его статистику.</p></div></div><Topology targets={m.targets} history={m.history} mode={m.mode||'cloud'} onSelect={select}/></section>}
+ {page==='events'&&<section className="panel"><div className="panel-head"><div><h2>Журнал событий</h2><p>Изменения статуса по сохранённой истории</p></div><span className="tag">{events.length}</span></div>{eventList(120)}</section>}
+ {page==='reports'&&<section className="panel settings"><h2>Отчёты мониторинга</h2><p>Сохранено измерений: {count}. Экспорт содержит реальные результаты, а не демонстрационные данные.</p><button className="primary" onClick={()=>downloadCSV(m.targets,m.history)}>↓ Скачать CSV</button></section>}
+ {page==='settings'&&<section className="panel settings"><h2>Настройки мониторинга</h2><label>Автоматический опрос <input type="checkbox" checked={m.auto} onChange={e=>m.setAuto(e.target.checked)}/></label><label>Интервал проверки <select value={m.every} onChange={e=>m.setEvery(Number(e.target.value))}>{[15,30,60,120].map(n=><option key={n} value={n}>{n} секунд</option>)}</select></label><label>Оформление <select value={theme} onChange={e=>setTheme(e.target.value)}><option value="dark">Тёмное</option><option value="light">Светлое</option></select></label><p>История хранится в браузере, до 120 измерений на узел. Мониторинг выполняется только при открытой странице.</p><button className="subtle" onClick={()=>{if(confirm('Удалить историю измерений?'))m.clear();}}>Очистить историю</button></section>}
+ <footer>NetWatch © · {m.mode==='local'?'Локальный режим. Используйте только свою разрешённую сеть.':'Облачные измерения TCP / HTTPS не являются ICMP Ping.'}</footer></div></main></div>
 }
