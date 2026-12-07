@@ -13,10 +13,10 @@ export function parsePing(raw,err){
  const match=raw.match(/[=<]\s*(\d+(?:[.,]\d+)?)\s*(?:ms|мс|\xAC\xE1)/i);
  if(reply&&match)return {up:true,ms:Number(match[1].replace(',','.'))};
  if(reply)return {up:true,ms:null,error:'response time not parsed'};
- if(err?.code==='ENOENT'||err?.code==='EACCES')return {up:null,ms:null,error:'ping unavailable'};
+ if(err?.code==='ENOENT'||err?.code==='EACCES'||err?.code==='EPERM')return {up:null,ms:null,error:'ping unavailable'};
  return {up:false,ms:null,error:'no reply'};
 }
-export function ping(host){return new Promise(resolve=>{const win=process.platform==='win32';const args=win?['-n','1','-w','800',host]:process.platform==='darwin'?['-n','-c','1','-W','1000',host]:['-n','-c','1','-W','1',host];execFile(win?'ping.exe':'ping',args,{timeout:3000,windowsHide:true,encoding:'buffer'},(err,out)=>{const raw=out.toString('utf8')+'\n'+out.toString('latin1');resolve(parsePing(raw,err));});});}
+export function ping(host){return new Promise(resolve=>{const win=process.platform==='win32';const args=win?['-n','1','-w','800',host]:process.platform==='darwin'?['-n','-c','1','-W','1000',host]:['-n','-c','1','-W','1',host];execFile(win?'ping.exe':'ping',args,{timeout:3000,windowsHide:true,encoding:'buffer'},(err,out)=>{const raw=(out||Buffer.alloc(0)).toString('utf8')+'\n'+(out||Buffer.alloc(0)).toString('latin1');resolve(parsePing(raw,err));});});}
 export function tcp(host,port){return new Promise(resolve=>{const start=performance.now(),s=new net.Socket();let done=false;const end=(up,error)=>{if(done)return;done=true;s.destroy();resolve({up,ms:up?Math.round(performance.now()-start):null,error});};s.setTimeout(2500);s.once('connect',()=>end(true));s.once('timeout',()=>end(false,'timeout'));s.once('error',e=>end(false,e.code||'unreachable'));s.connect(port,host);});}
 export async function discover(active=false){
  const ifs=interfaces(),found=new Map();

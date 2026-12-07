@@ -16,3 +16,7 @@ export function privateIP(host:string) {
 }
 
 export interface LinkState {source:string; name:string; state:'up'|'down'|'disabled'|'unknown'; detail:string; at:number}
+
+export interface StoredEvent extends Probe {target:string}
+export interface DeviceStats {target:string;samples:number;known:number;successes:number;avg:number|null;min:number|null;max:number|null}
+export interface InterfaceInfo {name:string;address:string;netmask:string}
