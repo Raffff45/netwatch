@@ -10,7 +10,7 @@ const root=fileURLToPath(new URL('./dist/',import.meta.url));
 const port=Number(process.env.PORT||3000);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid PORT');
 const hosts=new Set(['127.0.0.1:'+port,'localhost:'+port]);
-const dataDir=fileURLToPath(new URL('./data/',import.meta.url));await mkdir(dataDir,{recursive:true});
+const dataDir=process.env.NETWATCH_DATA_DIR?resolve(process.env.NETWATCH_DATA_DIR):fileURLToPath(new URL('./data/',import.meta.url));await mkdir(dataDir,{recursive:true});
 const db=new DatabaseSync(resolve(dataDir,'netwatch.sqlite'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS targets(id TEXT PRIMARY KEY,name TEXT NOT NULL,host TEXT NOT NULL,port INTEGER NOT NULL,kind TEXT NOT NULL,UNIQUE(host,port,kind)); CREATE TABLE IF NOT EXISTS probes(id INTEGER PRIMARY KEY,target TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,at INTEGER NOT NULL,up INTEGER,ms REAL,error TEXT); CREATE INDEX IF NOT EXISTS probes_by_target ON probes(target,at DESC); CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);');
 const targets=()=>db.prepare('SELECT * FROM targets ORDER BY rowid').all();
