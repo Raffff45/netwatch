@@ -14,3 +14,5 @@ export function privateIP(host:string) {
   const [a,b]=parts.map(Number);
   return a===10 || (a===172 && b>=16 && b<=31) || (a===192 && b===168);
 }
+
+export interface LinkState {source:string; name:string; state:'up'|'down'|'disabled'|'unknown'; detail:string; at:number}
